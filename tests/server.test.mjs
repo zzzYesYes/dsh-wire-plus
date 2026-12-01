@@ -80,3 +80,43 @@ test("unhandled methods fall through to the stock server", async () => {
     return true;
   });
 });
+
+function fakeSession(events) {
+  return {
+    seq: events.length,
+    eventAt(seq) {
+      return events[Number(seq)];
+    },
+  };
+}
+
+test("session/history returns the session's event log", async () => {
+  const server = makeServer();
+  const events = [
+    { type: "turn/start", seq: 0, data: { turn: 1 } },
+    { type: "turn/end", seq: 1, data: { turn: 1, reason: "complete" } },
+  ];
+  server.sessions.set("s-1", { handle: { agent: { session: fakeSession(events) } } });
+  const result = await server.handleRequest("session/history", { sessionId: "s-1" });
+  assert.equal(result.total, 2);
+  assert.equal(result.events.length, 2);
+  assert.equal(result.events[0].type, "turn/start");
+});
+
+test("session/history pages with offset and limit", async () => {
+  const server = makeServer();
+  const events = [0, 1, 2, 3, 4].map((i) => ({ type: "e", seq: i, data: { i } }));
+  server.sessions.set("s-1", { handle: { agent: { session: fakeSession(events) } } });
+  const page = await server.handleRequest("session/history", { sessionId: "s-1", offset: 2, limit: 2 });
+  assert.equal(page.total, 5);
+  assert.deepEqual(
+    page.events.map((e) => e.data.i),
+    [2, 3],
+  );
+});
+
+test("session/history rejects unknown sessions and bad params", async () => {
+  const server = makeServer();
+  await assert.rejects(server.handleRequest("session/history", {}), TypeError);
+  await assert.rejects(server.handleRequest("session/history", { sessionId: "nope" }), /unknown session/);
+});

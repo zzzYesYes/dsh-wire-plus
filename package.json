@@ -1,6 +1,6 @@
 {
   "name": "ndsh-dsh-wire-plus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "SDK wire extensions for DeepSeek Harness (dsh): session/cancel and friends, as a cordis plugin",
   "type": "module",
   "exports": {
@@ -21,6 +21,7 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-sdk-jsonrpc-server": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-sdk-protocol": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-sdk-protocol": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5"
   }
 }
