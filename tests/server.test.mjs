@@ -120,3 +120,41 @@ test("session/history rejects unknown sessions and bad params", async () => {
   await assert.rejects(server.handleRequest("session/history", {}), TypeError);
   await assert.rejects(server.handleRequest("session/history", { sessionId: "nope" }), /unknown session/);
 });
+
+test("session/grant-writable-root registers a grant for the session", async () => {
+  const grants = [];
+  const server = new WirePlusServer(
+    Object.assign(fakeCtx(), {
+      get(name) {
+        if (name === "sandboxPolicy") {
+          return {
+            registerWritableRoot(session, dir) {
+              grants.push({ session, dir });
+              return () => {};
+            },
+          };
+        }
+        return undefined;
+      },
+    }),
+    fakeTransport(),
+    {},
+  );
+  const session = { id: "s-1" };
+  server.sessions.set("s-1", { handle: { agent: { session } } });
+  const result = await server.handleRequest("session/grant-writable-root", {
+    sessionId: "s-1",
+    directory: "/tmp/work",
+  });
+  assert.deepEqual(result, {});
+  assert.deepEqual(grants, [{ session, dir: "/tmp/work" }]);
+});
+
+test("session/grant-writable-root validates params", async () => {
+  const server = makeServer();
+  await assert.rejects(server.handleRequest("session/grant-writable-root", {}), TypeError);
+  await assert.rejects(
+    server.handleRequest("session/grant-writable-root", { sessionId: "s-1", directory: "relative" }),
+    TypeError,
+  );
+});
