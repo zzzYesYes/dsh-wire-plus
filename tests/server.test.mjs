@@ -161,6 +161,7 @@ test("session/grant-writable-root validates params", async () => {
 
 function makeModelServer() {
   const selections = [];
+  const agents = [];
   const ctx = Object.assign(fakeCtx(), {
     get(name) {
       if (name === "llm") {
@@ -172,16 +173,28 @@ function makeModelServer() {
     },
   });
   const server = new WirePlusServer(ctx, fakeTransport(), {});
-  server.sessions.set("s-1", {
-    handle: { agent: { model: { select: (sel) => selections.push(sel) } } },
-  });
-  server.sessions.set("s-2", {
-    handle: { agent: { model: { select: (sel) => selections.push(sel) } } },
-  });
+  const add = (id) => {
+    const agent = {
+      model: {
+        _current: { provider: "p0", model: "m0" },
+        current() {
+          return this._current;
+        },
+        select(sel) {
+          selections.push(sel);
+          this._current = sel;
+        },
+      },
+    };
+    agents.push(agent);
+    server.sessions.set(id, { handle: { agent } });
+  };
+  add("s-1");
+  add("s-2");
   server.provider = "p0";
   server.model = "m0";
   server.initialized = true;
-  return { server, selections };
+  return { server, selections, agents };
 }
 
 test("session/set_model re-routes the server default and live agents", async () => {
@@ -223,8 +236,36 @@ test("session/set_model with sessionId rejects unknown sessions", async () => {
   );
 });
 
+test("session/set_model schedules a series restart for the changed agent only", async () => {
+  const { server, agents } = makeModelServer();
+  await server.handleRequest("session/set_model", { provider: "p2", model: "m2", sessionId: "s-2" });
+  assert.equal(server.consumeSeriesRestart(agents[1]), true);
+  assert.equal(server.consumeSeriesRestart(agents[1]), false);
+  assert.equal(server.consumeSeriesRestart(agents[0]), false);
+});
+
+test("runtime-wide set_model schedules a series restart for every live agent", async () => {
+  const { server, agents } = makeModelServer();
+  await server.handleRequest("session/set_model", { provider: "p2", model: "m2" });
+  assert.equal(server.consumeSeriesRestart(agents[0]), true);
+  assert.equal(server.consumeSeriesRestart(agents[1]), true);
+});
+
+test("same-route set_model also refreshes the prompt series", async () => {
+  // The resume re-apply uses this path; it must heal a stale leading prompt
+  // whose head still names an older model.
+  const { server, agents } = makeModelServer();
+  await server.handleRequest("session/set_model", {
+    provider: "p0",
+    model: "m0",
+    reasoningEffort: "high",
+    sessionId: "s-1",
+  });
+  assert.equal(server.consumeSeriesRestart(agents[0]), true);
+});
+
 test("wire-plus advertises its extension surface", () => {
-  assert.equal(VERSION, "0.5.1");
+  assert.equal(VERSION, "0.5.2");
   assert.ok(FEATURES.includes("session/set_model#session"));
   assert.ok(FEATURES.includes("session/set_default_model"));
   assert.ok(FEATURES.includes("session/query#route"));
