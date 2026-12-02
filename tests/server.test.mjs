@@ -224,9 +224,29 @@ test("session/set_model with sessionId rejects unknown sessions", async () => {
 });
 
 test("wire-plus advertises its extension surface", () => {
-  assert.equal(VERSION, "0.5.0");
+  assert.equal(VERSION, "0.5.1");
   assert.ok(FEATURES.includes("session/set_model#session"));
+  assert.ok(FEATURES.includes("session/set_default_model"));
   assert.ok(FEATURES.includes("session/query#route"));
+});
+
+test("session/set_default_model updates defaults without touching agents", async () => {
+  const { server, selections } = makeModelServer();
+  await server.handleRequest("session/set_default_model", { provider: "p2", model: "m2", reasoningEffort: "low" });
+  assert.deepEqual(selections, []);
+  assert.equal(server.provider, "p2");
+  assert.equal(server.model, "m2");
+  assert.equal(server.reasoningEffort, "low");
+});
+
+test("session/set_default_model validates params", async () => {
+  const { server } = makeModelServer();
+  await assert.rejects(server.handleRequest("session/set_default_model", {}), TypeError);
+  server.initialized = false;
+  await assert.rejects(
+    server.handleRequest("session/set_default_model", { provider: "p", model: "m" }),
+    /not initialized/,
+  );
 });
 
 test("session/query route validates provider/model before opening", async () => {

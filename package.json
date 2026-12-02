@@ -1,6 +1,6 @@
 {
   "name": "ndsh-dsh-wire-plus",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "SDK wire extensions for DeepSeek Harness (dsh): session/cancel and friends, as a cordis plugin",
   "type": "module",
   "exports": {
