@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WirePlusServer } from "../lib/server.js";
+import { FEATURES, VERSION, WirePlusServer } from "../lib/server.js";
 
 /**
  * Minimal cordis-context stub: the server constructor subscribes to cordis
@@ -178,6 +178,8 @@ function makeModelServer() {
   server.sessions.set("s-2", {
     handle: { agent: { model: { select: (sel) => selections.push(sel) } } },
   });
+  server.provider = "p0";
+  server.model = "m0";
   server.initialized = true;
   return { server, selections };
 }
@@ -202,4 +204,39 @@ test("session/set_model validates params and requires initialize", async () => {
   await assert.rejects(server.handleRequest("session/set_model", {}), TypeError);
   server.initialized = false;
   await assert.rejects(server.handleRequest("session/set_model", { provider: "p", model: "m" }), /not initialized/);
+});
+
+test("session/set_model with sessionId re-routes only that session", async () => {
+  const { server, selections } = makeModelServer();
+  await server.handleRequest("session/set_model", { provider: "p2", model: "m2", sessionId: "s-2" });
+  assert.deepEqual(selections, [{ provider: "p2", model: "m2" }]);
+  // Runtime defaults stay put: a later session keeps the initialize route.
+  assert.equal(server.provider, "p0");
+  assert.equal(server.model, "m0");
+});
+
+test("session/set_model with sessionId rejects unknown sessions", async () => {
+  const { server } = makeModelServer();
+  await assert.rejects(
+    server.handleRequest("session/set_model", { provider: "p2", model: "m2", sessionId: "nope" }),
+    /unknown session "nope"/,
+  );
+});
+
+test("wire-plus advertises its extension surface", () => {
+  assert.equal(VERSION, "0.5.0");
+  assert.ok(FEATURES.includes("session/set_model#session"));
+  assert.ok(FEATURES.includes("session/query#route"));
+});
+
+test("session/query route validates provider/model before opening", async () => {
+  const { server } = makeModelServer();
+  await assert.rejects(
+    server.handleRequest("session/query", { sessionId: "s-1", contentBlocks: [], provider: "p2" }),
+    /non-empty provider and model/,
+  );
+  await assert.rejects(
+    server.handleRequest("session/query", { sessionId: "", contentBlocks: [], provider: "p2", model: "m2" }),
+    /non-empty sessionId/,
+  );
 });
