@@ -265,7 +265,7 @@ test("same-route set_model also refreshes the prompt series", async () => {
 });
 
 test("wire-plus advertises its extension surface", () => {
-  assert.equal(VERSION, "0.5.2");
+  assert.equal(VERSION, "0.5.3");
   assert.ok(FEATURES.includes("session/set_model#session"));
   assert.ok(FEATURES.includes("session/set_default_model"));
   assert.ok(FEATURES.includes("session/query#route"));
