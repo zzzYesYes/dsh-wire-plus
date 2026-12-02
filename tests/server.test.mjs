@@ -158,3 +158,48 @@ test("session/grant-writable-root validates params", async () => {
     TypeError,
   );
 });
+
+function makeModelServer() {
+  const selections = [];
+  const ctx = Object.assign(fakeCtx(), {
+    get(name) {
+      if (name === "llm") {
+        return {
+          async resolveCallConfig() {},
+        };
+      }
+      return undefined;
+    },
+  });
+  const server = new WirePlusServer(ctx, fakeTransport(), {});
+  server.sessions.set("s-1", {
+    handle: { agent: { model: { select: (sel) => selections.push(sel) } } },
+  });
+  server.sessions.set("s-2", {
+    handle: { agent: { model: { select: (sel) => selections.push(sel) } } },
+  });
+  server.initialized = true;
+  return { server, selections };
+}
+
+test("session/set_model re-routes the server default and live agents", async () => {
+  const { server, selections } = makeModelServer();
+  await server.handleRequest("session/set_model", { provider: "p2", model: "m2" });
+  assert.equal(server.provider, "p2");
+  assert.equal(server.model, "m2");
+  assert.equal(selections.length, 2);
+  assert.deepEqual(selections[0], { provider: "p2", model: "m2" });
+});
+
+test("session/set_model carries reasoning effort", async () => {
+  const { server, selections } = makeModelServer();
+  await server.handleRequest("session/set_model", { provider: "p2", model: "m2", reasoningEffort: "high" });
+  assert.deepEqual(selections[0], { provider: "p2", model: "m2", reasoningEffort: "high" });
+});
+
+test("session/set_model validates params and requires initialize", async () => {
+  const { server } = makeModelServer();
+  await assert.rejects(server.handleRequest("session/set_model", {}), TypeError);
+  server.initialized = false;
+  await assert.rejects(server.handleRequest("session/set_model", { provider: "p", model: "m" }), /not initialized/);
+});
