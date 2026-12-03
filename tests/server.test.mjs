@@ -265,12 +265,13 @@ test("same-route set_model also refreshes the prompt series", async () => {
 });
 
 test("wire-plus advertises its extension surface", () => {
-  assert.equal(VERSION, "0.5.4");
+  assert.equal(VERSION, "0.5.5");
   assert.ok(FEATURES.includes("session/set_model#session"));
   assert.ok(FEATURES.includes("session/set_default_model"));
   assert.ok(FEATURES.includes("session/query#route"));
   assert.ok(FEATURES.includes("session/set_permission"));
   assert.ok(FEATURES.includes("session/permission_catalog"));
+  assert.ok(FEATURES.includes("session/set_approval"));
 });
 
 test("session/permission_catalog returns the catalog and current preset", async () => {
@@ -326,6 +327,38 @@ test("session/set_permission validates params and services", async () => {
   await assert.rejects(
     server.handleRequest("session/set_permission", { sessionId: "s-1", preset: "workspace-write" }),
     /permission presets service unavailable/,
+  );
+});
+
+test("session/set_approval switches the approval policy", async () => {
+  const calls = [];
+  const approval = {
+    setPolicy: (agent, policy) => calls.push({ agent, policy }),
+  };
+  const server = makeServer({ approval });
+  server.initialized = true;
+  server.getOrCreateSession = async (id) => ({ handle: { agent: { session: { id } } } });
+  const result = await server.handleRequest("session/set_approval", {
+    sessionId: "s-1",
+    policy: "never",
+  });
+  assert.deepEqual(result, { policy: "never" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].policy, "never");
+  assert.equal(calls[0].agent.session.id, "s-1");
+});
+
+test("session/set_approval validates params and services", async () => {
+  const server = makeServer();
+  await assert.rejects(server.handleRequest("session/set_approval", {}), TypeError);
+  await assert.rejects(
+    server.handleRequest("session/set_approval", { sessionId: "s-1", policy: "auto" }),
+    TypeError,
+  );
+  server.initialized = true;
+  await assert.rejects(
+    server.handleRequest("session/set_approval", { sessionId: "s-1", policy: "ask" }),
+    /approval service unavailable/,
   );
 });
 
