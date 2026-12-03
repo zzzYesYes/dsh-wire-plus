@@ -7,6 +7,13 @@ SDK wire extensions for [DeepSeek Harness](https://github.com/deepseek-ai/deepse
 | Wire method | Stock SDK | wire-plus |
 |---|---|---|
 | `session/cancel { sessionId }` | not exposed | aborts the session's active turn (`agent.cancel`) — enables Esc-to-interrupt in clients |
+| `session/history { sessionId, offset?, limit? }` | not exposed | pages the session's durable event log for client-side replay |
+| `session/grant-writable-root { sessionId, directory }` | not exposed | registers an extra writable root for one session |
+| `session/set_model { sessionId?, provider, model, reasoningEffort? }` | not exposed | switches a route live (one session, or runtime-wide without `sessionId`) |
+| `session/set_default_model { provider, model, reasoningEffort? }` | not exposed | updates the defaults for new sessions |
+| `session/query { … , provider?, model?, reasoningEffort? }` | route ignored | first prompt already uses the session's route |
+| `session/set_permission { sessionId, preset }` | not exposed | switches one session's sandbox mode + approval policy through the permission-preset service |
+| `session/permission_catalog { sessionId? }` | not exposed | returns the preset catalog (and the session's current preset when known) |
 
 Everything else on the wire falls through to the stock implementation unchanged. The subclass depends on the server class's internals (`sessions`, `agent.cancel`), so it is version-pinned to the dsh release it was built against (currently `0.2.2-rc.5`).
 
@@ -15,7 +22,7 @@ Everything else on the wire falls through to the stock implementation unchanged.
 Profiles compose plugins from packages, so add it where your dsh profile composes:
 
 ```sh
-dsh plugin --profile sdk add github:zzzYesYes/dsh-wire-plus#v0.1.0
+dsh plugin --profile sdk add github:zzzYesYes/dsh-wire-plus#v0.5.4
 ```
 
 Then mount it in place of the stock server in your profile's `cordis.patch.yml`:

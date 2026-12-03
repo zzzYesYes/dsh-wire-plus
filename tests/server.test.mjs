@@ -6,13 +6,13 @@ import { FEATURES, VERSION, WirePlusServer } from "../lib/server.js";
  * Minimal cordis-context stub: the server constructor subscribes to cordis
  * events and reads services on demand; we only need get()/on() to exist.
  */
-function fakeCtx() {
+function fakeCtx(services = {}) {
   return {
     inject() {
       return {};
     },
-    get() {
-      return undefined;
+    get(name) {
+      return services[name];
     },
     on() {
       return () => {};
@@ -36,8 +36,8 @@ function fakeTransport() {
   };
 }
 
-function makeServer() {
-  return new WirePlusServer(fakeCtx(), fakeTransport(), {});
+function makeServer(services) {
+  return new WirePlusServer(fakeCtx(services), fakeTransport(), {});
 }
 
 test("session/cancel aborts the session's active turn", async () => {
@@ -265,10 +265,68 @@ test("same-route set_model also refreshes the prompt series", async () => {
 });
 
 test("wire-plus advertises its extension surface", () => {
-  assert.equal(VERSION, "0.5.3");
+  assert.equal(VERSION, "0.5.4");
   assert.ok(FEATURES.includes("session/set_model#session"));
   assert.ok(FEATURES.includes("session/set_default_model"));
   assert.ok(FEATURES.includes("session/query#route"));
+  assert.ok(FEATURES.includes("session/set_permission"));
+  assert.ok(FEATURES.includes("session/permission_catalog"));
+});
+
+test("session/permission_catalog returns the catalog and current preset", async () => {
+  const catalog = {
+    options: [{ value: "workspace-write", name: "workspace-write" }],
+    defaultOptions: [],
+    defaultPreset: "workspace-write",
+  };
+  const presets = {
+    catalog: () => catalog,
+    current: () => "workspace-write",
+  };
+  const server = makeServer({ permissionPresets: presets });
+  server.sessions.set("s-1", { handle: { agent: { session: { id: "s-1" } } } });
+  const result = await server.handleRequest("session/permission_catalog", { sessionId: "s-1" });
+  assert.deepEqual(result.options, catalog.options);
+  assert.equal(result.current, "workspace-write");
+});
+
+test("session/permission_catalog omits current for an unknown session", async () => {
+  const presets = { catalog: () => ({ options: [], defaultOptions: [], defaultPreset: "x" }) };
+  const server = makeServer({ permissionPresets: presets });
+  const result = await server.handleRequest("session/permission_catalog", { sessionId: "nope" });
+  assert.equal(result.current, null);
+});
+
+test("session/set_permission switches the preset for one session", async () => {
+  const calls = [];
+  const presets = {
+    set: (session, name) => calls.push({ session, name }),
+  };
+  const server = makeServer({ permissionPresets: presets });
+  server.initialized = true;
+  server.getOrCreateSession = async (id) => ({ handle: { agent: { session: { id } } } });
+  const result = await server.handleRequest("session/set_permission", {
+    sessionId: "s-1",
+    preset: "danger-full-access",
+  });
+  assert.deepEqual(result, { preset: "danger-full-access" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "danger-full-access");
+  assert.equal(calls[0].session.id, "s-1");
+});
+
+test("session/set_permission validates params and services", async () => {
+  const server = makeServer();
+  await assert.rejects(server.handleRequest("session/set_permission", {}), TypeError);
+  await assert.rejects(
+    server.handleRequest("session/set_permission", { sessionId: "s-1", preset: "" }),
+    TypeError,
+  );
+  server.initialized = true;
+  await assert.rejects(
+    server.handleRequest("session/set_permission", { sessionId: "s-1", preset: "workspace-write" }),
+    /permission presets service unavailable/,
+  );
 });
 
 test("session/set_default_model updates defaults without touching agents", async () => {
