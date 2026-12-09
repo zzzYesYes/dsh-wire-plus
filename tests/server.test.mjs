@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtemp, mkdir, writeFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { FEATURES, VERSION, WirePlusServer } from "../lib/server.js";
 
 /**
@@ -265,13 +268,15 @@ test("same-route set_model also refreshes the prompt series", async () => {
 });
 
 test("wire-plus advertises its extension surface", () => {
-  assert.equal(VERSION, "0.5.5");
+  assert.equal(VERSION, "0.6.0");
   assert.ok(FEATURES.includes("session/set_model#session"));
   assert.ok(FEATURES.includes("session/set_default_model"));
   assert.ok(FEATURES.includes("session/query#route"));
   assert.ok(FEATURES.includes("session/set_permission"));
   assert.ok(FEATURES.includes("session/permission_catalog"));
   assert.ok(FEATURES.includes("session/set_approval"));
+  assert.ok(FEATURES.includes("session/close"));
+  assert.ok(FEATURES.includes("session/delete"));
 });
 
 test("session/permission_catalog returns the catalog and current preset", async () => {
@@ -391,4 +396,123 @@ test("session/query route validates provider/model before opening", async () => 
     server.handleRequest("session/query", { sessionId: "", contentBlocks: [], provider: "p2", model: "m2" }),
     /non-empty sessionId/,
   );
+});
+
+// ── session/close + session/delete ────────────────────────────────────────
+
+function makeLifecycleHandle(calls) {
+  return {
+    agent: {
+      cancel(cause) {
+        calls.cancelled = cause;
+      },
+    },
+    async dispose() {
+      calls.disposed = (calls.disposed ?? 0) + 1;
+    },
+  };
+}
+
+test("session/close cancels, disposes and drops the session record", async () => {
+  const server = makeServer();
+  const calls = {};
+  server.sessions.set("s-1", { handle: makeLifecycleHandle(calls) });
+  const result = await server.handleRequest("session/close", { sessionId: "s-1" });
+  assert.deepEqual(result, {});
+  assert.deepEqual(calls.cancelled, { kind: "user" });
+  assert.equal(calls.disposed, 1);
+  assert.equal(server.sessions.has("s-1"), false);
+});
+
+test("session/close rejects unknown sessions and bad params", async () => {
+  const server = makeServer();
+  await assert.rejects(server.handleRequest("session/close", {}), TypeError);
+  await assert.rejects(server.handleRequest("session/close", { sessionId: "" }), TypeError);
+  await assert.rejects(server.handleRequest("session/close", { sessionId: "nope" }), /unknown session "nope"/);
+});
+
+/** A fake jsonl backend: root on disk plus a stat() snapshot. */
+async function makePersistence(rootCwd, sessionId) {
+  const root = await mkdtemp(join(tmpdir(), "wire-plus-delete-"));
+  const sessionDir = join(root, "--home-user-work-ndsh--", sessionId);
+  await mkdir(sessionDir, { recursive: true });
+  await writeFile(join(sessionDir, "session.v4.jsonl.zstd"), "fake-log");
+  return {
+    root,
+    dir: sessionDir,
+    service: {
+      root,
+      async stat() {
+        return { header: { cwd: rootCwd } };
+      },
+    },
+  };
+}
+
+test("session/delete tears down the live agent and removes the persisted entry", async () => {
+  const { service, dir } = await makePersistence("/home/user/work/ndsh", "s-1");
+  const server = makeServer({ sessionPersistence: service });
+  const calls = {};
+  server.sessions.set("s-1", { handle: makeLifecycleHandle(calls) });
+  const result = await server.handleRequest("session/delete", { sessionId: "s-1" });
+  assert.deepEqual(result, {});
+  assert.deepEqual(calls.cancelled, { kind: "user" });
+  assert.equal(calls.disposed, 1);
+  assert.equal(server.sessions.has("s-1"), false);
+  // projectKey("/home/user/work/ndsh") = "--home-user-work-ndsh--"
+  await assert.rejects(stat(dir), /ENOENT/);
+});
+
+test("session/delete removes a persisted-only entry (no live agent)", async () => {
+  const { service, dir } = await makePersistence("/home/user/work/ndsh", "s-9");
+  const server = makeServer({ sessionPersistence: service });
+  const result = await server.handleRequest("session/delete", { sessionId: "s-9" });
+  assert.deepEqual(result, {});
+  await assert.rejects(stat(dir), /ENOENT/);
+});
+
+test("session/delete rejects when neither live nor persisted", async () => {
+  const server = makeServer({
+    sessionPersistence: {
+      root: "/nowhere",
+      async stat() {
+        return undefined;
+      },
+    },
+  });
+  await assert.rejects(server.handleRequest("session/delete", { sessionId: "nope" }), /unknown session "nope"/);
+});
+
+test("session/delete without persistence tears down a live session only", async () => {
+  const server = makeServer();
+  const calls = {};
+  server.sessions.set("s-1", { handle: makeLifecycleHandle(calls) });
+  const result = await server.handleRequest("session/delete", { sessionId: "s-1" });
+  assert.deepEqual(result, {});
+  assert.equal(calls.disposed, 1);
+  assert.equal(server.sessions.has("s-1"), false);
+  await assert.rejects(server.handleRequest("session/delete", { sessionId: "nope" }), /unknown session "nope"/);
+});
+
+test("session/delete without a persisted snapshot is close-only", async () => {
+  const server = makeServer({
+    sessionPersistence: {
+      root: "/nowhere",
+      async stat() {
+        return undefined;
+      },
+    },
+  });
+  const calls = {};
+  server.sessions.set("s-1", { handle: makeLifecycleHandle(calls) });
+  const result = await server.handleRequest("session/delete", { sessionId: "s-1" });
+  assert.deepEqual(result, {});
+  assert.equal(calls.disposed, 1);
+  assert.equal(server.sessions.has("s-1"), false);
+});
+
+test("session/delete validates params", async () => {
+  const server = makeServer();
+  await assert.rejects(server.handleRequest("session/delete", {}), TypeError);
+  await assert.rejects(server.handleRequest("session/delete", { sessionId: "" }), TypeError);
 });

@@ -7,6 +7,8 @@ SDK wire extensions for [DeepSeek Harness](https://github.com/deepseek-ai/deepse
 | Wire method | Stock SDK | wire-plus |
 |---|---|---|
 | `session/cancel { sessionId }` | not exposed | aborts the session's active turn (`agent.cancel`) — enables Esc-to-interrupt in clients |
+| `session/close { sessionId }` | not exposed | cancels the active turn and disposes the agent immediately (stops the loop, unregisters it), instead of leaving it running until the runtime exits |
+| `session/delete { sessionId }` | not exposed | close semantics plus removal of the persisted store entry: the jsonl backend has no public delete, so the session directory is addressed via the stat snapshot's header cwd and removed directly (works for live and persisted-only sessions) |
 | `session/history { sessionId, offset?, limit? }` | not exposed | pages the session's durable event log for client-side replay |
 | `session/grant-writable-root { sessionId, directory }` | not exposed | registers an extra writable root for one session |
 | `session/set_model { sessionId?, provider, model, reasoningEffort? }` | not exposed | switches a route live (one session, or runtime-wide without `sessionId`) |
@@ -16,14 +18,14 @@ SDK wire extensions for [DeepSeek Harness](https://github.com/deepseek-ai/deepse
 | `session/permission_catalog { sessionId? }` | not exposed | returns the preset catalog (and the session's current preset when known) |
 | `session/set_approval { sessionId, policy }` | not exposed | switches the approval policy (`ask`/`never`) independently of the sandbox preset |
 
-Everything else on the wire falls through to the stock implementation unchanged. The subclass depends on the server class's internals (`sessions`, `agent.cancel`), so it is version-pinned to the dsh release it was built against (currently `0.2.2-rc.5`).
+Everything else on the wire falls through to the stock implementation unchanged. The subclass depends on the server class's internals (`sessions`, `agent.cancel`) and on the jsonl backend's on-disk path layout for `session/delete` (`projectKey`/`encodeSegment`/`_no-cwd`), so it is version-pinned to the dsh release it was built against (currently `0.2.2-rc.5`; re-verify both internals on upgrades).
 
 ## Install
 
 Profiles compose plugins from packages, so add it where your dsh profile composes:
 
 ```sh
-dsh plugin --profile sdk add github:zzzYesYes/dsh-wire-plus#v0.5.5
+dsh plugin --profile sdk add github:zzzYesYes/dsh-wire-plus#v0.6.0
 ```
 
 Then mount it in place of the stock server in your profile's `cordis.patch.yml`:
